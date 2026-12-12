@@ -17,6 +17,7 @@ You can also open any app's `index.html` in a browser to preview it. Apply a 144
 | App | What it does | Hardware |
 | --- | --- | --- |
 | [Pocket 2048](apps/pocket-2048/) | Swipe, merge, breathe — 2048 redesigned calm | Touch, speaker |
+| [Pocket Squish](apps/pocket-squish/) | Press, stretch, breathe — a jelly squishy toy | Touch, speaker, tilt/shake |
 
 ## Design principles
 

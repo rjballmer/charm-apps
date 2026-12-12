@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark only">
+<title>Pocket Squish</title>
+<style>
+  /* Stillwater tokens — swap these for Dawn Garden / Indigo Dusk themes. */
+  :root {
+    --deep: #08131a; --deep-2: #10201f; --cream: #f2efe2;
+    --sage: #a8c3ae; --muted: #7d9384; --faint: #6d8272;
+  }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #000; color: var(--cream);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .stage {
+    position: relative; width: min(100vw, 100vh); aspect-ratio: 1;
+    container-type: size;
+    background: radial-gradient(120% 120% at 50% 0%, var(--deep-2) 0%, var(--deep) 55%, #05090b 100%);
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .safe { position: absolute; inset: 10%; display: flex; flex-direction: column; pointer-events: none; }
+  .hud { display: flex; justify-content: space-between; align-items: flex-start; padding: 0 2%; }
+  .label { font-size: 2.7cqw; letter-spacing: .26em; text-transform: uppercase; color: var(--muted); }
+  .value { font-size: 5.8cqw; font-weight: 700; line-height: 1.1; }
+  .flavor-name { text-align: right; }
+  .spacer { flex: 1; }
+  .flavors { display: flex; gap: 3.4cqw; justify-content: center; pointer-events: auto; }
+  .flavors button {
+    width: 6.4cqw; height: 6.4cqw; min-width: 28px; min-height: 28px;
+    border-radius: 50%; border: none; cursor: pointer; opacity: .5; padding: 0;
+  }
+  .flavors button.on { opacity: 1; box-shadow: 0 0 0 .7cqw #05090b, 0 0 0 1.2cqw var(--cream); }
+  .hint {
+    text-align: center; font-size: 2.6cqw; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--faint); padding-top: 3.4cqw;
+  }
+</style>
+</head>
+<body>
+<main class="stage" id="stage" aria-label="Pocket Squish">
+  <canvas id="canvas"></canvas>
+  <div class="safe">
+    <div class="hud">
+      <div><div class="label">Pocket</div><div class="value">Squish</div></div>
+      <div class="flavor-name"><div class="label">Flavor</div><div class="value" id="flavor-name">Peach</div></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="flavors" id="flavors" role="group" aria-label="Flavor"></div>
+    <div class="hint">Press · stretch · breathe</div>
+  </div>
+</main>
+
+<script>
+"use strict";
+/* Config — personalize here. */
+const CONFIG = { sound: true, defaultFlavor: 0 };
+
+/* LOGIC START — pure physics, unit-tested by squish.test.mjs. No DOM here.
+   Coordinates are in stage units: 0..480, center home at (240, 252). */
+const HOME = { x: 240, y: 252 };
+const BASE_R = 118;
+
+const FLAVORS = [
+  { name: "Peach", hi: "#f6cf9f", mid: "#eeb27e", lo: "#dd8f63", face: "#5b3a22", blush: "rgba(214,120,80,.45)" },
+  { name: "Mint",  hi: "#d8ecd9", mid: "#a8c3ae", lo: "#7fa58c", face: "#2c4636", blush: "rgba(120,170,140,.45)" },
+  { name: "Berry", hi: "#e8d5f2", mid: "#c3a3d9", lo: "#9d7bbd", face: "#46305e", blush: "rgba(200,140,190,.45)" },
+  { name: "Sky",   hi: "#d3e7f2", mid: "#9fc3d9", lo: "#7199b5", face: "#2c4256", blush: "rgba(130,170,210,.45)" },
+  { name: "Cream", hi: "#fbf3df", mid: "#eeddba", lo: "#d9c08d", face: "#5e4a26", blush: "rgba(220,170,110,.45)" },
+];
+
+function createSquish(flavor = 0) {
+  return {
+    x: HOME.x, y: HOME.y, vx: 0, vy: 0,       /* center + velocity */
+    homeX: HOME.x, homeY: HOME.y,              /* tilt shifts home gently */
+    squash: 1, squashV: 0,                     /* 1 = round, <1 = pressed flat */
+    wobble: 0, wobbleV: 0, phase: 0,           /* jelly oscillation */
+    pressed: false, pressX: 0, pressY: 0, dent: 0,
+    flavor: ((flavor % FLAVORS.length) + FLAVORS.length) % FLAVORS.length,
+  };
+}
+
+/* Spring constants: soft and calm, settles in about a second. */
+const K_CENTER = 42, D_CENTER = 7.5;
+const K_SQUASH = 90, D_SQUASH = 8;
+const K_WOBBLE = 160, D_WOBBLE = 4.5;
+
+function step(s, dt) {
+  dt = Math.min(dt, 1 / 30);
+  const tx = s.pressed ? s.homeX + (s.pressX - s.homeX) * 0.34 : s.homeX;
+  const ty = s.pressed ? s.homeY + (s.pressY - s.homeY) * 0.34 : s.homeY;
+  s.vx += ((tx - s.x) * K_CENTER - s.vx * D_CENTER) * dt;
+  s.vy += ((ty - s.y) * K_CENTER - s.vy * D_CENTER) * dt;
+  s.x += s.vx * dt;
+  s.y += s.vy * dt;
+
+  const squashTarget = s.pressed ? 1 - 0.24 * s.dent : 1;
+  s.squashV += ((squashTarget - s.squash) * K_SQUASH - s.squashV * D_SQUASH) * dt;
+  s.squash += s.squashV * dt;
+
+  s.wobbleV += (-s.wobble * K_WOBBLE - s.wobbleV * D_WOBBLE) * dt;
+  s.wobble += s.wobbleV * dt;
+  s.phase += dt * 9;
+  return s;
+}
+
+function press(s, x, y) {
+  s.pressed = true;
+  s.pressX = x; s.pressY = y;
+  const d = Math.hypot(x - s.x, y - s.y);
+  s.dent = Math.max(0.25, 1 - d / (BASE_R * 1.6));
+  return s;
+}
+
+function drag(s, x, y) {
+  if (!s.pressed) return s;
+  s.pressX = x; s.pressY = y;
+  const d = Math.hypot(x - s.x, y - s.y);
+  s.dent = Math.max(0.25, 1 - d / (BASE_R * 1.6));
+  return s;
+}
+
+/* Release returns the squish depth (0..1) for the pop tone pitch. */
+function release(s) {
+  if (!s.pressed) return 0;
+  const depth = s.dent;
+  s.pressed = false;
+  s.wobbleV += 2.6 * depth;      /* jelly jiggle */
+  s.squashV += 1.4 * depth;      /* spring back past round, then settle */
+  s.dent = 0;
+  return depth;
+}
+
+function jiggle(s, strength = 1) {
+  s.wobbleV += 3.2 * strength;
+  return s;
+}
+
+function setTilt(s, gx, gy) {
+  /* gx, gy in -1..1; home drifts at most 26 units — gentle, never runaway. */
+  s.homeX = HOME.x + Math.max(-1, Math.min(1, gx)) * 26;
+  s.homeY = HOME.y + Math.max(-1, Math.min(1, gy)) * 26;
+  return s;
+}
+
+function cycleFlavor(s, dir = 1) {
+  s.flavor = ((s.flavor + dir) % FLAVORS.length + FLAVORS.length) % FLAVORS.length;
+  return s;
+}
+
+/* Radius at an angle, including breathing, wobble, and finger dent. */
+function radiusAt(s, angle, time) {
+  const breathe = 1 + 0.016 * Math.sin(time * 0.9);
+  const wob = 1 + s.wobble * 0.045 * Math.sin(3 * angle + s.phase);
+  let dent = 0;
+  if (s.pressed) {
+    const pa = Math.atan2(s.pressY - s.y, s.pressX - s.x);
+    let diff = angle - pa;
+    while (diff > Math.PI) diff -= 2 * Math.PI;
+    while (diff < -Math.PI) diff += 2 * Math.PI;
+    dent = 0.30 * s.dent * Math.exp(-(diff * diff) / 0.55);
+  }
+  return BASE_R * breathe * wob * (1 - dent);
+}
+/* LOGIC END */
+
+/* ---------- UI ---------- */
+const $ = id => document.getElementById(id);
+const stage = $("stage"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+const STORE_KEY = "pocket-squish-v1";
+
+let savedFlavor = CONFIG.defaultFlavor;
+try {
+  const raw = localStorage.getItem(STORE_KEY);
+  if (raw) savedFlavor = JSON.parse(raw).flavor ?? savedFlavor;
+} catch { /* storage unavailable */ }
+const s = createSquish(savedFlavor);
+let audio = null, activePointer = null, lastTapAt = 0;
+
+const flavorsEl = $("flavors");
+FLAVORS.forEach((f, i) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.style.background = f.mid;
+  b.setAttribute("aria-label", f.name);
+  b.addEventListener("click", () => setFlavor(i));
+  flavorsEl.appendChild(b);
+});
+function setFlavor(i) {
+  s.flavor = i;
+  $("flavor-name").textContent = FLAVORS[i].name;
+  [...flavorsEl.children].forEach((b, j) => b.classList.toggle("on", j === i));
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ flavor: i })); } catch {}
+  jiggle(s, 0.6);
+}
+setFlavor(s.flavor);
+
+function pop(depth) {
+  if (!CONFIG.sound || !audio) return;
+  const freq = 190 + 260 * depth;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(freq, audio.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(freq * 1.7, audio.currentTime + 0.09);
+  gain.gain.setValueAtTime(0.0001, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.14, audio.currentTime + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.28);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(); osc.stop(audio.currentTime + 0.3);
+}
+
+function toStage(e) {
+  const rect = stage.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) / rect.width * 480,
+    y: (e.clientY - rect.top) / rect.height * 480,
+  };
+}
+
+stage.addEventListener("pointerdown", e => {
+  if (activePointer !== null || e.target.closest(".flavors")) return;
+  activePointer = e.pointerId;
+  if (CONFIG.sound && !audio) {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { audio = null; }
+  }
+  if (audio?.state === "suspended") audio.resume();
+  wakeSensors();
+  const now = performance.now();
+  if (now - lastTapAt < 320) { cycleFlavor(s); setFlavor(s.flavor); lastTapAt = 0; }
+  else lastTapAt = now;
+  const p = toStage(e);
+  press(s, p.x, p.y);
+});
+stage.addEventListener("pointermove", e => {
+  if (e.pointerId !== activePointer) return;
+  const p = toStage(e);
+  drag(s, p.x, p.y);
+});
+function endPointer(e) {
+  if (e.pointerId !== activePointer) return;
+  activePointer = null;
+  const depth = release(s);
+  if (depth > 0) { pop(depth); navigator.vibrate?.(10); }
+}
+stage.addEventListener("pointerup", endPointer);
+stage.addEventListener("pointercancel", endPointer);
+
+/* Sensors wake on first tap; the toy works fully without them. */
+let sensorsWoke = false;
+function wakeSensors() {
+  if (sensorsWoke) return;
+  sensorsWoke = true;
+  const start = () => {
+    window.addEventListener("deviceorientation", e => {
+      if (e.gamma == null || e.beta == null) return;
+      setTilt(s, e.gamma / 45, (e.beta - 45) / 45);
+    });
+    let lastShake = 0;
+    window.addEventListener("devicemotion", e => {
+      const a = e.accelerationIncludingGravity;
+      if (!a) return;
+      const mag = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+      const now = performance.now();
+      if (mag > 26 && now - lastShake > 700) {
+        lastShake = now;
+        jiggle(s, 1.2);
+        pop(0.5);
+      }
+    });
+  };
+  if (typeof DeviceOrientationEvent !== "undefined"
+      && typeof DeviceOrientationEvent.requestPermission === "function") {
+    DeviceOrientationEvent.requestPermission().then(r => { if (r === "granted") start(); }).catch(() => {});
+  } else start();
+}
+
+function resize() {
+  const size = stage.clientWidth;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+}
+window.addEventListener("resize", resize);
+resize();
+
+function draw(time) {
+  const scale = canvas.width / 480;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, 480, 480);
+  const f = FLAVORS[s.flavor];
+
+  /* Soft shadow under the blob. */
+  ctx.beginPath();
+  ctx.ellipse(s.x, s.y + BASE_R * 0.94, BASE_R * 0.72, 16, 0, 0, 2 * Math.PI);
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.fill();
+
+  /* Blob path: radius modulated by breathing, wobble, dent, squash. */
+  const points = [];
+  const N = 72;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * 2 * Math.PI;
+    const r = radiusAt(s, a, time);
+    points.push({
+      x: s.x + Math.cos(a) * r / Math.sqrt(s.squash),
+      y: s.y + Math.sin(a) * r * s.squash,
+    });
+  }
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const p = points[i], q = points[(i + 1) % N];
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+    if (i === 0) ctx.moveTo(mx, my);
+    else ctx.quadraticCurveTo(p.x, p.y, mx, my);
+  }
+  ctx.closePath();
+  const grad = ctx.createRadialGradient(
+    s.x - BASE_R * 0.35, s.y - BASE_R * 0.4, BASE_R * 0.15,
+    s.x, s.y, BASE_R * 1.25);
+  grad.addColorStop(0, f.hi);
+  grad.addColorStop(0.5, f.mid);
+  grad.addColorStop(1, f.lo);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  /* Face: eyes closed, small smile, blush — rides the squash. */
+  const fy = s.y + 6 * s.squash;
+  ctx.strokeStyle = f.face;
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  for (const dx of [-38, 38]) {
+    ctx.beginPath();
+    ctx.arc(s.x + dx, fy - 14, 13, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(s.x, fy + 8, 11, Math.PI * 0.15, Math.PI * 0.85);
+  ctx.stroke();
+  ctx.fillStyle = f.blush;
+  for (const dx of [-62, 62]) {
+    ctx.beginPath();
+    ctx.ellipse(s.x + dx, fy + 10, 15, 9, 0, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = (now - last) / 1000;
+  last = now;
+  step(s, dt);
+  draw(now / 1000);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
