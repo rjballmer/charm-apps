@@ -16,7 +16,7 @@ You can also open any app's `index.html` in a browser to preview it. Apply a 144
 
 | App | What it does | Hardware |
 | --- | --- | --- |
-| _Coming soon_ | First apps are in development. | — |
+| [Pocket 2048](apps/pocket-2048/) | Swipe, merge, breathe — 2048 redesigned calm | Touch, speaker |
 
 ## Design principles
 
