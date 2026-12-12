@@ -25,15 +25,15 @@
     container-type: size;
     background: radial-gradient(120% 120% at 50% 0%, var(--deep-2) 0%, var(--deep) 55%, #05090b 100%);
   }
-  .safe { position: absolute; inset: 14.2% 10% 10%; /* top clears camera zone */ display: flex; flex-direction: column; }
+  .safe { position: absolute; inset: 12% 7% 8%; /* top clears camera zone */ display: flex; flex-direction: column; }
   /* Score/Best cluster at center, below the camera zone — the corners
      clip and edge-aligned numbers grow outward (device feedback). */
-  .hud { display: flex; justify-content: center; gap: 72px; align-items: flex-start; text-align: center; white-space: nowrap; }
-  .label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
-  .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .hud { display: flex; justify-content: center; gap: 96px; align-items: flex-start; text-align: center; white-space: nowrap; }
+  .label { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .best { text-align: center; }
   .board-wrap { flex: 1; display: flex; align-items: center; justify-content: center; }
-  .board { position: relative; width: 79%; aspect-ratio: 1; }
+  .board { position: relative; width: 84%; aspect-ratio: 1; }
   .cell, .tile { position: absolute; width: 23.05%; height: 23.05%; border-radius: 22%; }
   .cell { background: rgba(230, 221, 200, .05); }
   .tile {
@@ -58,11 +58,11 @@
   @keyframes spawn { from { scale: .4; opacity: 0; } to { scale: 1; opacity: 1; } }
   .tile.merged { animation: pop 190ms ease-out; }
   .tile.spawned { animation: spawn 190ms ease-out; }
-  .controls { display: flex; justify-content: space-between; align-items: center; padding: 0 2%; }
+  .controls { display: flex; justify-content: center; gap: 24px; align-items: center; }
   button {
-    font: inherit; font-size: 3.4cqw; font-weight: 650; color: var(--sage);
+    font: inherit; font-size: 16px; font-weight: 650; color: var(--sage);
     background: rgba(168, 195, 174, .09); border: 1px solid rgba(168, 195, 174, .22);
-    border-radius: 999px; padding: 2.2cqw 5cqw; min-height: 10cqw; cursor: pointer;
+    border-radius: 999px; padding: 10px 24px; min-height: 48px; cursor: pointer;
   }
   button:active { background: rgba(168, 195, 174, .2); }
   button:disabled { opacity: .35; }
