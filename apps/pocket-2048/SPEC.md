@@ -34,6 +34,8 @@ works for a parent and for kids, and shows well publicly as quality work.
       `color-scheme: dark only` declared.
 - [x] Soft merge tone (pitch follows value), sound unlocks on first tap,
       can be disabled in config. No analytics, no network calls.
+- [x] Haptic punctuation scaled by merge size; tone kept low/quiet/short
+      (device feedback Dec 12: original tone annoyed at every merge).
 - [x] Pure game logic is unit-tested (`game.test.mjs`, `node --test`):
       merging, no double-merge, spawn rules, game over, win.
 
