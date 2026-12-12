@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark only">
+<title>Tilt Labyrinth</title>
+<style>
+  :root{
+    --bg:#08131a; --sand:#e8dcc3; --sage:#9db89a; --teal:#4fa8a0;
+    --amber:#e0a458; --clay:#c97b5a; --ink:#e8dcc3; --muted:#7d8b8a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:ui-rounded,system-ui,-apple-system,sans-serif;overflow:hidden;}
+  #stage{position:relative;width:480px;height:480px;margin:0 auto;}
+  canvas{display:block;}
+  .hud{position:absolute;top:66px;font-size:15px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted);}
+  #hud-title{left:84px;} #hud-time{right:84px;color:var(--sand);}
+  #hint{position:absolute;left:0;right:0;bottom:44px;text-align:center;
+    font-size:15px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);}
+  #overlay{position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;text-align:center;
+    background:rgba(8,19,26,.72);padding:0 84px;}
+  #overlay[hidden]{display:none;}
+  #overlay h1{font-size:34px;font-weight:600;margin:0;color:var(--sand);}
+  #overlay p{font-size:17px;line-height:1.45;color:var(--muted);margin:0;}
+  #overlay button{min-height:52px;padding:0 28px;border-radius:999px;border:1px solid var(--teal);
+    background:transparent;color:var(--sand);font-size:17px;font-family:inherit;cursor:pointer;}
+  #overlay button.primary{background:var(--teal);color:#08131a;border-color:var(--teal);font-weight:600;}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="board" width="480" height="480"></canvas>
+  <div class="hud" id="hud-title">Labyrinth</div>
+  <div class="hud" id="hud-time">0.0s</div>
+  <div id="hint">Tilt · roll · arrive</div>
+  <div id="overlay">
+    <h1 id="ov-title">Tilt Labyrinth</h1>
+    <p id="ov-text">Roll the marble to the glowing goal.<br>Hold the Charm how you like —<br>that angle becomes level.</p>
+    <button id="ov-primary" class="primary">Tap to start</button>
+    <button id="ov-secondary" hidden>New maze</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* Tilt Labyrinth — single-file Charm app. Stillwater design direction.
+   Pure logic between the markers is extracted and tested by
+   labyrinth.test.mjs; keep it free of DOM references. */
+const CONFIG = { cols: 7, rows: 7, tiltGain: 1, sound: true, haptics: true };
+
+/* == logic:start == */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* Recursive-backtracker maze. Cell walls: [N, E, S, W], true = wall. */
+function generateMaze(seed, cols, rows) {
+  const rand = mulberry32(seed);
+  const cells = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++)
+    cells.push({ x, y, walls: [true, true, true, true], visited: false });
+  const at = (x, y) => cells[y * cols + x];
+  const DIRS = [[0, -1, 0, 2], [1, 0, 1, 3], [0, 1, 2, 0], [-1, 0, 3, 1]];
+  const stack = [at(0, 0)];
+  stack[0].visited = true;
+  while (stack.length) {
+    const cur = stack[stack.length - 1];
+    const options = DIRS.filter(([dx, dy]) => {
+      const nx = cur.x + dx, ny = cur.y + dy;
+      return nx >= 0 && ny >= 0 && nx < cols && ny < rows && !at(nx, ny).visited;
+    });
+    if (!options.length) { stack.pop(); continue; }
+    const [dx, dy, wall, opposite] = options[Math.floor(rand() * options.length)];
+    const next = at(cur.x + dx, cur.y + dy);
+    cur.walls[wall] = false;
+    next.walls[opposite] = false;
+    next.visited = true;
+    stack.push(next);
+  }
+  return { seed, cols, rows, cells };
+}
+
+/* Wall line segments in board coordinates. */
+function wallSegments(maze, cell, origin) {
+  const segs = [];
+  for (const c of maze.cells) {
+    const x0 = origin + c.x * cell, y0 = origin + c.y * cell;
+    const x1 = x0 + cell, y1 = y0 + cell;
+    if (c.walls[0]) segs.push({ x1: x0, y1: y0, x2: x1, y2: y0 });
+    if (c.walls[3]) segs.push({ x1: x0, y1: y0, x2: x0, y2: y1 });
+    if (c.x === maze.cols - 1 && c.walls[1]) segs.push({ x1: x1, y1: y0, x2: x1, y2: y1 });
+    if (c.y === maze.rows - 1 && c.walls[2]) segs.push({ x1: x0, y1: y1, x2: x1, y2: y1 });
+  }
+  return segs;
+}
+
+function createGame(seed, cols, rows, cell, origin) {
+  const maze = generateMaze(seed, cols, rows);
+  return {
+    maze, cell, origin,
+    segments: wallSegments(maze, cell, origin),
+    marble: { x: origin + cell / 2, y: origin + cell / 2, vx: 0, vy: 0, r: cell * 0.30 },
+    goal: { x: origin + (cols - 0.5) * cell, y: origin + (rows - 0.5) * cell, r: cell * 0.34 },
+    won: false, hitSpeed: 0,
+  };
+}
+
+/* One physics step. tilt is {x, y} in [-1, 1]. Substepped so the marble
+   cannot tunnel through a wall even at max speed. */
+function stepGame(game, tilt, dt) {
+  if (game.won) return game;
+  const m = game.marble;
+  const WALL_HALF = 3.5, ACCEL = 1500, MAX_SPEED = 540;
+  const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
+  const h = dt / steps;
+  game.hitSpeed = 0;
+  for (let s = 0; s < steps; s++) {
+    m.vx += tilt.x * ACCEL * h;
+    m.vy += tilt.y * ACCEL * h;
+    const damp = Math.exp(-1.7 * h);
+    m.vx *= damp; m.vy *= damp;
+    const speed = Math.hypot(m.vx, m.vy);
+    if (speed > MAX_SPEED) { m.vx *= MAX_SPEED / speed; m.vy *= MAX_SPEED / speed; }
+    m.x += m.vx * h;
+    m.y += m.vy * h;
+    for (const seg of game.segments) {
+      const dx = seg.x2 - seg.x1, dy = seg.y2 - seg.y1;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 ? ((m.x - seg.x1) * dx + (m.y - seg.y1) * dy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = seg.x1 + t * dx, py = seg.y1 + t * dy;
+      let nx = m.x - px, ny = m.y - py;
+      const dist = Math.hypot(nx, ny), minDist = m.r + WALL_HALF;
+      if (dist > 0 && dist < minDist) {
+        nx /= dist; ny /= dist;
+        m.x = px + nx * minDist;
+        m.y = py + ny * minDist;
+        const vn = m.vx * nx + m.vy * ny;
+        if (vn < 0) {
+          game.hitSpeed = Math.max(game.hitSpeed, -vn);
+          m.vx -= 1.3 * vn * nx; /* restitution 0.3 */
+          m.vy -= 1.3 * vn * ny;
+        }
+      }
+    }
+  }
+  if (Math.hypot(m.x - game.goal.x, m.y - game.goal.y) < game.goal.r) game.won = true;
+  return game;
+}
+/* == logic:end == */
+
+/* ---- UI ---- */
+const $ = id => document.getElementById(id);
+const canvas = $("board"), ctx = canvas.getContext("2d");
+const BOARD = 312, ORIGIN = 84;
+const cell = BOARD / CONFIG.cols;
+let game, seed, running = false, startTime = 0, elapsed = 0, lastFrame = 0;
+let tilt = { x: 0, y: 0 }, dragTilt = null, keyTilt = { x: 0, y: 0 };
+let calibration = null, lastOrientation = null, audio = null, lastHaptic = 0;
+
+function dailySeed() {
+  const d = new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+function bestKey() { return "tilt-labyrinth-best-" + seed; }
+function best() { try { return JSON.parse(localStorage.getItem(bestKey())); } catch { return null; } }
+
+function newGame(newSeed) {
+  seed = newSeed;
+  game = createGame(seed, CONFIG.cols, CONFIG.rows, cell, ORIGIN);
+  elapsed = 0; running = false;
+  $("hud-time").textContent = "0.0s";
+  draw();
+}
+function showOverlay(title, text, primary, onPrimary, secondary, onSecondary) {
+  $("ov-title").textContent = title;
+  $("ov-text").innerHTML = text;
+  const p = $("ov-primary"), s = $("ov-secondary");
+  p.textContent = primary;
+  p.onclick = () => { $("overlay").hidden = true; onPrimary(); };
+  if (secondary) {
+    s.hidden = false; s.textContent = secondary;
+    s.onclick = () => { $("overlay").hidden = true; onSecondary(); };
+  } else s.hidden = true;
+  $("overlay").hidden = false;
+}
+function start() {
+  if (lastOrientation) calibration = { ...lastOrientation };
+  if (CONFIG.sound && !audio) {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  }
+  if (audio && audio.state === "suspended") audio.resume();
+  elapsed = 0; running = true; startTime = performance.now(); lastFrame = startTime;
+  requestAnimationFrame(frame);
+}
+function chime() {
+  if (!CONFIG.sound || !audio) return;
+  [392, 587].forEach((freq, i) => {
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    const t = audio.currentTime + i * 0.14;
+    osc.type = "sine"; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.05, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t); osc.stop(t + 0.55);
+  });
+}
+function frame(now) {
+  if (!running) return;
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  elapsed = (now - startTime) / 1000;
+  const active = dragTilt || (keyTilt.x || keyTilt.y ? keyTilt : tilt);
+  stepGame(game, active, dt);
+  if (game.hitSpeed > 90 && CONFIG.haptics && navigator.vibrate &&
+      now - lastHaptic > 120) {
+    navigator.vibrate(game.hitSpeed > 260 ? 14 : 7);
+    lastHaptic = now;
+  }
+  $("hud-time").textContent = elapsed.toFixed(1) + "s";
+  draw();
+  if (game.won) {
+    running = false;
+    chime();
+    if (CONFIG.haptics && navigator.vibrate) navigator.vibrate([16, 40, 24]);
+    const prev = best();
+    const isBest = !prev || elapsed < prev;
+    if (isBest) try { localStorage.setItem(bestKey(), JSON.stringify(elapsed)); } catch {}
+    showOverlay("Arrived",
+      elapsed.toFixed(1) + " seconds" + (isBest ? " — a new best." :
+        "<br>Best on this maze: " + prev.toFixed(1) + "s."),
+      "New maze", () => { newGame(Math.floor(Math.random() * 1e9)); start(); },
+      "Same maze again", () => { newGame(seed); start(); });
+    return;
+  }
+  requestAnimationFrame(frame);
+}
+function draw() {
+  ctx.clearRect(0, 0, 480, 480);
+  ctx.fillStyle = "#0b1a23";
+  ctx.beginPath(); ctx.roundRect(ORIGIN - 10, ORIGIN - 10, BOARD + 20, BOARD + 20, 18); ctx.fill();
+  /* goal */
+  const g = game.goal;
+  const glow = ctx.createRadialGradient(g.x, g.y, 2, g.x, g.y, g.r * 1.9);
+  glow.addColorStop(0, "rgba(79,168,160,.85)");
+  glow.addColorStop(1, "rgba(79,168,160,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(g.x, g.y, g.r * 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#4fa8a0"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(g.x, g.y, g.r * 0.72, 0, Math.PI * 2); ctx.stroke();
+  /* start */
+  ctx.fillStyle = "rgba(157,184,154,.5)";
+  ctx.beginPath(); ctx.arc(ORIGIN + cell / 2, ORIGIN + cell / 2, 4, 0, Math.PI * 2); ctx.fill();
+  /* walls */
+  ctx.strokeStyle = "#e8dcc3"; ctx.lineWidth = 7; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const s of game.segments) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
+  ctx.stroke();
+  /* marble */
+  const m = game.marble;
+  const grad = ctx.createRadialGradient(m.x - m.r * 0.35, m.y - m.r * 0.4, m.r * 0.15,
+                                        m.x, m.y, m.r);
+  grad.addColorStop(0, "#f4c98a"); grad.addColorStop(1, "#c97b5a");
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.fill();
+}
+
+/* Sensors: wake on first tap (overlay button), calibrate to hold angle. */
+window.addEventListener("deviceorientation", e => {
+  if (e.beta === null || e.gamma === null) return;
+  lastOrientation = { beta: e.beta, gamma: e.gamma };
+  if (!calibration) return;
+  const clamp = v => Math.max(-1, Math.min(1, v));
+  tilt = {
+    x: clamp((e.gamma - calibration.gamma) / 22) * CONFIG.tiltGain,
+    y: clamp((e.beta - calibration.beta) / 22) * CONFIG.tiltGain,
+  };
+});
+/* Drag fallback + keys. */
+let dragStart = null;
+canvas.addEventListener("pointerdown", e => { dragStart = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener("pointermove", e => {
+  if (!dragStart) return;
+  const clamp = v => Math.max(-1, Math.min(1, v));
+  dragTilt = { x: clamp((e.clientX - dragStart.x) / 90),
+               y: clamp((e.clientY - dragStart.y) / 90) };
+});
+const endDrag = () => { dragStart = null; dragTilt = null; };
+canvas.addEventListener("pointerup", endDrag);
+canvas.addEventListener("pointercancel", endDrag);
+window.addEventListener("keydown", e => {
+  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (k) { keyTilt = { x: k[0], y: k[1] }; e.preventDefault(); }
+});
+window.addEventListener("keyup", () => { keyTilt = { x: 0, y: 0 }; });
+
+newGame(dailySeed());
+showOverlay("Tilt Labyrinth",
+  "Roll the marble to the glowing goal.<br>Hold the Charm how you like —<br>that angle becomes level.",
+  "Tap to start", start);
+</script>
+</body>
+</html>
