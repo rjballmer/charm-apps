@@ -283,10 +283,11 @@ window.addEventListener("deviceorientation", e => {
   if (!calibration) return;
   const clamp = v => Math.max(-1, Math.min(1, v));
   tilt = {
-    /* Negated: on the Charm, raw beta/gamma run opposite to board tilt —
-       un-negated, the marble rolled uphill like a bubble (device feedback). */
+    /* Gamma negated, beta not: on the Charm the left-right axis runs
+       opposite to board tilt, north-south does not (device feedback,
+       two rounds: both raw = bubble; both negated = N-S reversed). */
     x: clamp(-(e.gamma - calibration.gamma) / 22) * CONFIG.tiltGain,
-    y: clamp(-(e.beta - calibration.beta) / 22) * CONFIG.tiltGain,
+    y: clamp((e.beta - calibration.beta) / 22) * CONFIG.tiltGain,
   };
 });
 /* Drag fallback + keys. */
