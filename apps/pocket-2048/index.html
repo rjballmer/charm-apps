@@ -28,9 +28,9 @@
   .safe { position: absolute; inset: 14.2% 10% 10%; /* top clears camera zone */ display: flex; flex-direction: column; }
   /* Score/Best cluster at center, below the camera zone — the corners
      clip and edge-aligned numbers grow outward (device feedback). */
-  .hud { display: flex; justify-content: center; gap: 14%; align-items: flex-start; text-align: center; }
-  .label { font-size: 2.7cqw; letter-spacing: .26em; text-transform: uppercase; color: var(--muted); }
-  .value { font-size: 5.8cqw; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .hud { display: flex; justify-content: center; gap: 32px; align-items: flex-start; text-align: center; white-space: nowrap; }
+  .label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .best { text-align: center; }
   .board-wrap { flex: 1; display: flex; align-items: center; justify-content: center; }
   .board { position: relative; width: 79%; aspect-ratio: 1; }
