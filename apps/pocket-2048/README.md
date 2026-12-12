@@ -2,7 +2,7 @@
 
 Swipe, merge, breathe. The familiar 2048, redesigned calm for the Charm:
 Stillwater palette, tiles that deepen sand → sage → teal → clay as values
-grow, soft merge tones, and no scolding fail states.
+grow, soft merge tones with haptic punctuation, and no scolding fail states.
 
 ## Use it
 
@@ -28,6 +28,7 @@ Edit the config block at the top of the script in `index.html`:
 | --- | --- | --- |
 | `target` | `2048` | Tile value that triggers the win state |
 | `sound` | `true` | Soft merge tones on/off |
+| `haptics` | `true` | Vibration punctuation on slides/merges |
 
 Theme colors are CSS custom properties at the top of the style block, so a
 palette swap (Dawn Garden, Indigo Dusk) is a token change, not a redesign.

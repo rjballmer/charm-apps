@@ -103,7 +103,7 @@
 <script>
 "use strict";
 /* Config — personalize here. */
-const CONFIG = { target: 2048, sound: true };
+const CONFIG = { target: 2048, sound: true, haptics: true };
 
 /* LOGIC START — pure game logic, unit-tested by game.test.mjs. No DOM here. */
 const SIZE = 4;
@@ -262,17 +262,31 @@ function load() {
   } catch { return false; }
 }
 
+/* Soft merge tone: low, quiet, short — felt more than heard.
+   Device feedback (Rex, Dec 12): the original tone was annoying at
+   every merge, so haptics carry the punctuation and sound whispers. */
 function tone(value) {
   if (!CONFIG.sound || !audio) return;
   const steps = Math.log2(value) - 1; /* 2 → 0, 2048 → 10 */
-  const freq = 262 * Math.pow(2, steps / 12);
+  const freq = 196 * Math.pow(2, steps / 16);
   const osc = audio.createOscillator(), gain = audio.createGain();
+  const filter = audio.createBiquadFilter();
+  filter.type = "lowpass"; filter.frequency.value = 820;
   osc.type = "sine"; osc.frequency.value = freq;
   gain.gain.setValueAtTime(0.0001, audio.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.12, audio.currentTime + 0.015);
-  gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.35);
-  osc.connect(gain).connect(audio.destination);
-  osc.start(); osc.stop(audio.currentTime + 0.4);
+  gain.gain.exponentialRampToValueAtTime(0.038, audio.currentTime + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.22);
+  osc.connect(filter).connect(gain).connect(audio.destination);
+  osc.start(); osc.stop(audio.currentTime + 0.26);
+}
+
+/* Haptic punctuation, scaled by merge size. */
+function haptic(value) {
+  if (!CONFIG.haptics || !navigator.vibrate) return;
+  if (value >= 512) navigator.vibrate([16, 36, 24]);
+  else if (value >= 128) navigator.vibrate([12, 28, 16]);
+  else if (value > 0) navigator.vibrate(9);
+  else navigator.vibrate(4); /* plain slide: barely-there tick */
 }
 
 function showOverlay(title, text, primary, onPrimary, secondary, onSecondary) {
@@ -308,7 +322,8 @@ function doMove(dir) {
   render(result);
   save();
   const topMerge = Math.max(0, ...state.tiles.filter(t => result.mergedIds.includes(t.id)).map(t => t.value));
-  if (topMerge) { tone(topMerge); navigator.vibrate?.(12); }
+  if (topMerge) tone(topMerge);
+  haptic(topMerge);
   if (state.won && !state.keepPlaying) {
     showOverlay("2048.", "You arrived. Keep going, or start a fresh board?",
       "Keep going", () => { state.keepPlaying = true; save(); },
