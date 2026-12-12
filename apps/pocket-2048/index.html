@@ -344,9 +344,14 @@ $("new").addEventListener("click", e => {
   newGame();
 });
 
-/* Swipe input. Audio unlocks on first touch, per Charm rules. */
-let startX = 0, startY = 0;
+/* Swipe input. Audio unlocks on first touch, per Charm rules.
+   One swipe = one move: track a single active pointer and ignore repeat
+   gestures inside the slide animation, so duplicate pointer events from
+   the WebView can never chain multiple moves (and spawns) into one swipe. */
+let startX = 0, startY = 0, activePointer = null, lastMoveAt = 0;
 $("stage").addEventListener("pointerdown", e => {
+  if (activePointer !== null) return;
+  activePointer = e.pointerId;
   startX = e.clientX; startY = e.clientY;
   if (CONFIG.sound && !audio) {
     try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch { audio = null; }
@@ -354,9 +359,17 @@ $("stage").addEventListener("pointerdown", e => {
   if (audio?.state === "suspended") audio.resume();
 });
 $("stage").addEventListener("pointerup", e => {
+  if (e.pointerId !== activePointer) return;
+  activePointer = null;
   const dx = e.clientX - startX, dy = e.clientY - startY;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  const now = performance.now();
+  if (now - lastMoveAt < 180) return;
+  lastMoveAt = now;
   doMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+});
+$("stage").addEventListener("pointercancel", e => {
+  if (e.pointerId === activePointer) activePointer = null;
 });
 document.addEventListener("keydown", e => {
   const dir = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" }[e.key];

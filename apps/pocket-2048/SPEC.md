@@ -22,6 +22,8 @@ works for a parent and for kids, and shows well publicly as quality work.
 - [x] Equal tiles merge once per move; score increases by merged value.
 - [x] A new tile (2 at 90%, 4 at 10%) spawns only after a move that changed
       the board.
+- [x] One swipe = one move: duplicate pointer events from the WebView must
+      never chain moves (each chained move would spawn a tile and re-merge).
 - [x] Undo restores the exact prior state (board and score).
 - [x] Best score and in-progress game persist across reloads.
 - [x] Reaching 2048 shows a quiet win state with "keep going"; no moves left
