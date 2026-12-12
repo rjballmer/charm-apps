@@ -18,6 +18,7 @@ You can also open any app's `index.html` in a browser to preview it. Apply a 144
 | --- | --- | --- |
 | [Pocket 2048](apps/pocket-2048/) | Swipe, merge, breathe — 2048 redesigned calm | Touch, speaker |
 | [Tilt Labyrinth](apps/tilt-labyrinth/) | Roll the marble home — a daily maze, tilted | Accelerometer, touch |
+| [The Game Master](apps/game-master/) | A story narrated live by an AI game master, inside a designed arc | Voice, touch |
 
 ## Design principles
 
