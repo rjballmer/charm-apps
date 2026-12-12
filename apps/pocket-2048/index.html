@@ -26,12 +26,12 @@
     background: radial-gradient(120% 120% at 50% 0%, var(--deep-2) 0%, var(--deep) 55%, #05090b 100%);
   }
   .safe { position: absolute; inset: 14.2% 10% 10%; /* top clears camera zone */ display: flex; flex-direction: column; }
-  /* Score/Best sit halfway between the screen edge and the camera zone
-     so the squircle corners never clip the numbers (device feedback). */
-  .hud { display: flex; justify-content: space-between; align-items: flex-start; padding: 0 15%; }
+  /* Score/Best cluster at center, below the camera zone — the corners
+     clip and edge-aligned numbers grow outward (device feedback). */
+  .hud { display: flex; justify-content: center; gap: 14%; align-items: flex-start; text-align: center; }
   .label { font-size: 2.7cqw; letter-spacing: .26em; text-transform: uppercase; color: var(--muted); }
   .value { font-size: 5.8cqw; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  .best { text-align: right; }
+  .best { text-align: center; }
   .board-wrap { flex: 1; display: flex; align-items: center; justify-content: center; }
   .board { position: relative; width: 79%; aspect-ratio: 1; }
   .cell, .tile { position: absolute; width: 23.05%; height: 23.05%; border-radius: 22%; }
